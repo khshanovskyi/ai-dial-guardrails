@@ -21,12 +21,27 @@ class PresidioStreamingPIIGuardrail:
         # 5. Create buffer as empty string (here we will accumulate chunks content and process it, will be used as obj var late)
         # 6. Create buffer_size as `buffer_size` (will be used as obj var late)
         # 7. Create safety_margin as `safety_margin` (will be used as obj var late)
-        raise NotImplementedError
+        language_config = {
+            "nlp_engine_name": "spacy",
+            "models": [{"lang_code": "en", "model_name": "en_core_web_sm"}]
+        }
+        provider = NlpEngineProvider(nlp_configuration=language_config)
+        nlp_engine = provider.create_engine()
+        
+        self.analyzer = AnalyzerEngine(nlp_engine=nlp_engine)
+        self.anonymizer = AnonymizerEngine()
+        self.buffer = ""
+        self.buffer_size = buffer_size
+        self.safety_margin = safety_margin
 
     def process_chunk(self, chunk: str) -> str:
         #TODO:
         # 1. Check if chunk is present, if not then return chunk itself
         # 2. Accumulate chunk to `buffer`
+        if not chunk:
+            return chunk
+        
+        self.buffer += chunk
 
         if len(self.buffer) > self.buffer_size:
             safe_length = len(self.buffer) - self.safety_margin
@@ -44,7 +59,13 @@ class PresidioStreamingPIIGuardrail:
             #       - analyzer_results=results
             # 3. Set `buffer` as `buffer[safe_length:]`
             # 4. Return anonymized text
-            raise NotImplementedError
+            results = self.analyzer.analyze(text=text_to_process, language='en')
+            anonymized_result = self.anonymizer.anonymize(
+                text=text_to_process,
+                analyzer_results=results
+            )
+            self.buffer = self.buffer[safe_length:]
+            return anonymized_result.text
 
         return ""
 
@@ -55,7 +76,16 @@ class PresidioStreamingPIIGuardrail:
         # 3. Anonymize `buffer` with analyzed results
         # 4. Set `buffer` as empty string
         # 5. Return anonymized text
-        raise NotImplementedError
+        if not self.buffer:
+            return ""
+        
+        results = self.analyzer.analyze(text=self.buffer, language='en')
+        anonymized_result = self.anonymizer.anonymize(
+            text=self.buffer,
+            analyzer_results=results
+        )
+        self.buffer = ""
+        return anonymized_result.text
 
 
 class StreamingPIIGuardrail:
@@ -194,13 +224,61 @@ PROFILE = """
 
 #TODO:
 # Create AzureChatOpenAI client, model to use `gpt-4.1-nano-2025-04-14` (or any other mini or nano models)
+llm_client = AzureChatOpenAI(
+    azure_endpoint=DIAL_URL,
+    api_key=SecretStr(API_KEY),
+    api_version="",
+    azure_deployment="gpt-4.1-nano-2025-04-14",
+    temperature=None
+)
 
 def main():
     #TODO:
     # 1. Create PresidioStreamingPIIGuardrail or StreamingPIIGuardrail
     # 2. Create list of messages with system prompt and profile
     # 3. Create console chat with LLM, preserve history there and while streaming filter content with streaming guardrail
-    raise NotImplementedError()
+    # Using StreamingPIIGuardrail (regex-based) as it doesn't require spacy model installation
+    # For PresidioStreamingPIIGuardrail, you would need: pip install presidio-analyzer presidio-anonymizer spacy && python -m spacy download en_core_web_sm
+    guardrail = StreamingPIIGuardrail(buffer_size=100, safety_margin=20)
+    
+    messages = [
+        SystemMessage(content=SYSTEM_PROMPT),
+        HumanMessage(content=PROFILE)
+    ]
+    
+    print("Console chat started (streaming mode with PII guardrail). Type 'exit' to quit.")
+    
+    while True:
+        user_input = input("\nYou: ").strip()
+        if user_input.lower() == 'exit':
+            break
+        
+        if not user_input:
+            continue
+        
+        messages.append(HumanMessage(content=user_input))
+        
+        print("Assistant: ", end="", flush=True)
+        full_response = ""
+        
+        # Stream response and filter in real-time
+        for chunk in llm_client.stream(messages):
+            if hasattr(chunk, 'content') and chunk.content:
+                filtered_chunk = guardrail.process_chunk(chunk.content)
+                if filtered_chunk:
+                    print(filtered_chunk, end="", flush=True)
+                    full_response += filtered_chunk
+        
+        # Finalize and get any remaining buffered content
+        final_chunk = guardrail.finalize()
+        if final_chunk:
+            print(final_chunk, end="", flush=True)
+            full_response += final_chunk
+        
+        print()  # New line after response
+        
+        # Add the full response to message history
+        messages.append(AIMessage(content=full_response))
 
 
 

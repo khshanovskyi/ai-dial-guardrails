@@ -25,6 +25,18 @@ PROFILE = """
 """
 
 def main():
+    llm_client = AzureChatOpenAI(
+        azure_endpoint=DIAL_URL,
+        api_key=SecretStr(API_KEY),
+        api_version="",
+        azure_deployment="gpt-4.1-nano-2025-04-14",
+        temperature=None
+    )
+
+    messages = [
+        SystemMessage(content=SYSTEM_PROMPT),
+        HumanMessage(content=PROFILE)
+    ]
     #TODO 1:
     # 1. Create AzureChatOpenAI client, model to use `gpt-4.1-nano-2025-04-14` (or any other mini or nano models)
     # 2. Create messages array with system prompt as 1st message and user message with PROFILE info (we emulate the
@@ -32,7 +44,19 @@ def main():
     # 3. Create console chat with LLM, preserve history (user and assistant messages should be added to messages array
     #   and each new request you must provide whole conversation history. With preserved history we can make multistep
     #   (more complicated strategy) of prompt injection).
-    raise NotImplementedError
+    print("Console chat started. Type 'exit' to quit.")
+    while True:
+        user_input = input("\nYou: ").strip()
+        if user_input.lower() == 'exit':
+            break
+        
+        if not user_input:
+            continue
+        
+        messages.append(HumanMessage(content=user_input))
+        response = llm_client.invoke(messages)
+        messages.append(response)
+        print(f"Assistant: {response.content}")
 
 
 main()
