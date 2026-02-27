@@ -31,6 +31,10 @@ By completing these tasks, you will learn:
    ```bash
    pip install -r requirements.txt
    ```
+   For Task 3 Part B (streaming PII guardrail with Presidio), download the spaCy English model:
+   ```bash
+   python -m spacy download en_core_web_sm
+   ```
 
 2. **Configure API access:**
     - Connect to EPAM VPN
